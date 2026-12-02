@@ -3,6 +3,7 @@
 
 # API
 API_URL = "https://helltides.com/api/schedule"
+PAGE_URL = "https://helltides.com/schedule"  # fallback: same data embedded in the page
 API_POLL_INTERVAL_SECONDS = 600  # 10 minutes; countdowns calculated from cached data
 API_BACKOFF_MAX_SECONDS = 300  # 5 minutes
 API_BACKOFF_BASE_SECONDS = 5
