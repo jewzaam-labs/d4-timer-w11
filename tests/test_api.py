@@ -5,7 +5,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from d4_timer.api import Schedule, fetch_schedule, parse_schedule
+from d4_timer.api import _BROWSER_HEADERS, Schedule, fetch_schedule, parse_schedule
 from d4_timer.config import EVENT_HELLTIDE, EVENT_LEGION, EVENT_WORLD_BOSS
 
 
@@ -112,7 +112,9 @@ class TestFetchSchedule:
 
         with patch("d4_timer.api.requests.get", return_value=mock_response) as mock_get:
             result = fetch_schedule("https://example.com/api")
-            mock_get.assert_called_once_with("https://example.com/api", timeout=10)
+            mock_get.assert_called_once_with(
+                "https://example.com/api", timeout=10, headers=_BROWSER_HEADERS
+            )
             assert result["world_boss"][0]["boss"] == "Ashava"
 
     def test_raises_on_http_error(self):
@@ -122,3 +124,28 @@ class TestFetchSchedule:
         with patch("d4_timer.api.requests.get", return_value=mock_response):
             with pytest.raises(Exception, match="404"):
                 fetch_schedule("https://example.com/api")
+
+
+def test_parse_schedule_page_nuxt_payload():
+    import json
+
+    from d4_timer.api import _parse_schedule_page
+
+    flat = [
+        ["ShallowReactive", 1],
+        {"data": 2},
+        ["ShallowReactive", 3],
+        {"hash": 4},
+        {"world_boss": 5, "helltide": 5, "legion": 5},
+        [6],
+        {"timestamp": 7, "boss": 8, "zone": 9},
+        1796254200,
+        "Ashava",
+        [10],
+        {"name": 11},
+        "Scosglen",
+    ]
+    html = f'<script id="__NUXT_DATA__">{json.dumps(flat)}</script>'
+    sched = parse_schedule(_parse_schedule_page(html))
+    assert sched.world_boss[0].timestamp == 1796254200
+    assert sched.world_boss[0].zone_name == "Scosglen"

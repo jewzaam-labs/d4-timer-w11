@@ -326,7 +326,12 @@ class AppController:
                 wait = error_backoff
                 error_backoff = _next_error_backoff(error_backoff, API_BACKOFF_MAX_SECONDS)
 
-            self._stop_event.wait(timeout=wait)
+            # Wait on the wall clock in short slices: a single long Event.wait() uses a
+            # monotonic clock that can stop during system sleep, so after resume the
+            # next fetch would be delayed by up to the full interval.
+            deadline = time.time() + wait
+            while not self._stop_event.wait(timeout=5) and time.time() < deadline:
+                pass
 
     # ------------------------------------------------------------------
     # Helpers

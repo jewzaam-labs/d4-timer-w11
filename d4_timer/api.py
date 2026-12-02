@@ -3,7 +3,9 @@
 
 from __future__ import annotations
 
+import json
 import logging
+import re
 import time
 from dataclasses import dataclass, field
 
@@ -15,6 +17,7 @@ from .config import (
     EVENT_HELLTIDE,
     EVENT_LEGION,
     EVENT_WORLD_BOSS,
+    PAGE_URL,
 )
 
 log = logging.getLogger(__name__)
@@ -51,11 +54,67 @@ class Schedule:
         return None
 
 
+_BROWSER_HEADERS = {
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+        "(KHTML, like Gecko) Chrome/124.0 Safari/537.36"
+    )
+}
+_NUXT_RE = re.compile(r'id="__NUXT_DATA__"[^>]*>(.*?)</script>', re.S)
+
+
+def _unflatten(arr: list, i: int = 0, _memo: dict | None = None):
+    """Resolve Nuxt's devalue-flattened payload (values are indices into arr)."""
+    memo = {} if _memo is None else _memo
+    if i < 0:
+        return None
+    if i in memo:
+        return memo[i]
+    v = arr[i]
+    if isinstance(v, list):
+        if v and isinstance(v[0], str):  # ["Reactive", n] style wrappers, ["Date", ..], ["Set"]
+            memo[i] = _unflatten(arr, v[1], memo) if v[0] in ("Reactive", "ShallowReactive") else None
+            return memo[i]
+        out: list = []
+        memo[i] = out
+        out.extend(_unflatten(arr, j, memo) for j in v)
+        return out
+    if isinstance(v, dict):
+        res: dict = {}
+        memo[i] = res
+        for k, j in v.items():
+            res[k] = _unflatten(arr, j, memo)
+        return res
+    return v
+
+
+def _parse_schedule_page(html: str) -> dict:
+    """Extract {world_boss, helltide, legion} from the /schedule page's Nuxt payload."""
+    m = _NUXT_RE.search(html)
+    if not m:
+        raise ValueError("no __NUXT_DATA__ in schedule page")
+    data = _unflatten(json.loads(m.group(1)))["data"]
+    for value in data.values():  # keyed by a random hash
+        if isinstance(value, dict) and EVENT_WORLD_BOSS in value:
+            return value
+    raise ValueError("schedule payload not found in page data")
+
+
 def fetch_schedule(url: str = API_URL) -> dict:
-    """Fetch raw schedule JSON from the API. Raises on failure."""
-    response = requests.get(url, timeout=API_TIMEOUT_SECONDS)
+    """Fetch raw schedule JSON. Falls back to the website's schedule page.
+
+    The JSON API sits behind a Cloudflare challenge that rejects non-browser
+    clients, while the server-rendered page still embeds the same data.
+    """
+    try:
+        response = requests.get(url, timeout=API_TIMEOUT_SECONDS, headers=_BROWSER_HEADERS)
+        response.raise_for_status()
+        return response.json()
+    except Exception as exc:
+        log.warning("API fetch failed (%s); falling back to %s", exc, PAGE_URL)
+    response = requests.get(PAGE_URL, timeout=API_TIMEOUT_SECONDS, headers=_BROWSER_HEADERS)
     response.raise_for_status()
-    return response.json()
+    return _parse_schedule_page(response.text)
 
 
 def parse_schedule(data: dict) -> Schedule:
