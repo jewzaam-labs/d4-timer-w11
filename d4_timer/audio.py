@@ -55,7 +55,10 @@ def generate_alert_sound(frequency_hz: int = AUDIO_FREQUENCY_HZ) -> Any | None:
 
     try:
         # Use actual post-init settings — pre_init values are hints, not guarantees
-        freq, _size, channels = pygame.mixer.get_init()
+        mixer_init = pygame.mixer.get_init()
+        if mixer_init is None:
+            return None
+        freq, _size, channels = mixer_init
         num_samples = int(freq * AUDIO_DURATION_MS / 1000)
         max_amplitude = int(32767 * AUDIO_VOLUME)
 

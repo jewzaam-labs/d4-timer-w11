@@ -73,7 +73,9 @@ def _unflatten(arr: list, i: int = 0, _memo: dict | None = None):
     v = arr[i]
     if isinstance(v, list):
         if v and isinstance(v[0], str):  # ["Reactive", n] style wrappers, ["Date", ..], ["Set"]
-            memo[i] = _unflatten(arr, v[1], memo) if v[0] in ("Reactive", "ShallowReactive") else None
+            memo[i] = (
+                _unflatten(arr, v[1], memo) if v[0] in ("Reactive", "ShallowReactive") else None
+            )
             return memo[i]
         out: list = []
         memo[i] = out
