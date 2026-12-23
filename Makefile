@@ -1,62 +1,70 @@
-.PHONY: default help install install-dev install-no-deps uninstall clean format lint typecheck test test-verbose coverage run run-debug
+.PHONY: check help install install-dev install-no-deps uninstall clean format test-format test-lint test-typecheck test-unit test-verbose test-coverage run run-debug
 
-PYTHON := python3
+PACKAGE_NAME ?= d4_timer
+PROJECT_NAME ?= d4-timer
 
-default: format lint typecheck test coverage
+VENV_DIR ?= .venv
+ifeq ($(OS),Windows_NT)
+    PYTHON ?= $(VENV_DIR)/Scripts/python.exe
+else
+    PYTHON ?= $(VENV_DIR)/bin/python
+endif
 
-help:
-	@echo "Targets:"
-	@echo "  install        Install package"
-	@echo "  install-dev    Install package and dev dependencies"
-	@echo "  uninstall      Uninstall package"
-	@echo "  clean          Remove build artifacts and caches"
-	@echo "  format         Run black formatter"
-	@echo "  lint           Run flake8"
-	@echo "  typecheck      Run mypy"
-	@echo "  test           Run tests"
-	@echo "  test-verbose   Run tests with verbose output"
-	@echo "  coverage       Run tests with coverage report"
-	@echo "  run            Start the app"
-	@echo "  run-debug      Start the app with debug logging"
+# Interpreter that bootstraps the venv. CI overrides it with `python` so the venv
+# uses the interpreter installed by setup-python.
+PY_SYS ?= python3
 
-install:
+check: test-format test-lint test-typecheck test-unit test-coverage  ## Run the full read-only quality gate (default)
+
+.DEFAULT_GOAL := check
+
+help:  ## Show available targets
+	@grep -hE '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | sort | awk 'BEGIN {FS = ":.*?## "}; {printf "%-20s %s\n", $$1, $$2}'
+
+$(PYTHON):
+	$(PY_SYS) -m venv $(VENV_DIR)
+
+install: $(PYTHON)  ## Install the package into the local venv
 	$(PYTHON) -m pip install .
 
-install-dev:
+install-dev: $(PYTHON)  ## Editable install with dev extras
 	$(PYTHON) -m pip install -e ".[dev]"
 
-install-no-deps:
+install-no-deps: $(PYTHON)  ## Editable install without dependencies
 	$(PYTHON) -m pip install -e . --no-deps
 
-uninstall:
-	$(PYTHON) -m pip uninstall -y d4-timer
+uninstall: $(PYTHON)  ## Uninstall from the local venv
+	$(PYTHON) -m pip uninstall -y $(PROJECT_NAME)
 
-clean:
+clean:  ## Remove build artifacts and caches
 	rm -rf build/ dist/ *.egg-info
-	find . -type d -name __pycache__ -exec rm -r {} + 2>/dev/null || true
-	find . -type f -name "*.pyc" -delete 2>/dev/null || true
+	find . -type d -name __pycache__ -not -path "./$(VENV_DIR)/*" -exec rm -r {} + 2>/dev/null || true
+	find . -type f -name "*.pyc" -not -path "./$(VENV_DIR)/*" -delete 2>/dev/null || true
 	rm -rf .pytest_cache .mypy_cache .coverage htmlcov
 
-format: install-dev
-	$(PYTHON) -m black d4_timer/ tests/
+format: install-dev  ## Rewrite sources with black
+	$(PYTHON) -m black $(PACKAGE_NAME)/ tests/
 
-lint: install-dev
-	$(PYTHON) -m flake8 d4_timer/ tests/
+test-format: install-dev  ## Check formatting (fails if black would change files)
+	$(PYTHON) -m black --check $(PACKAGE_NAME)/ tests/
 
-typecheck: install-dev
-	$(PYTHON) -m mypy d4_timer/
+test-lint: install-dev  ## Lint with flake8
+	$(PYTHON) -m flake8 $(PACKAGE_NAME)/ tests/
 
-test: install-dev
+test-typecheck: install-dev  ## Type check with mypy
+	$(PYTHON) -m mypy $(PACKAGE_NAME)/
+
+test-unit: install-dev  ## Run tests
 	$(PYTHON) -m pytest
 
-test-verbose: install-dev
+test-verbose: install-dev  ## Run tests with verbose output
 	$(PYTHON) -m pytest -v
 
-coverage: install-dev
-	$(PYTHON) -m pytest --cov=d4_timer --cov-report=term-missing
+test-coverage: install-dev  ## Run tests with the coverage gate (fail_under in pyproject.toml)
+	$(PYTHON) -m pytest --cov=$(PACKAGE_NAME) --cov-report=term-missing
 
-run:
-	$(PYTHON) -m d4_timer
+run: install-dev  ## Start the app
+	$(PYTHON) -m $(PACKAGE_NAME)
 
-run-debug:
-	$(PYTHON) -m d4_timer --debug
+run-debug: install-dev  ## Start the app with debug logging
+	$(PYTHON) -m $(PACKAGE_NAME) --debug

@@ -57,11 +57,14 @@ python3 -m d4_timer --quiet
 | Target | Description |
 |--------|-------------|
 | `make install-dev` | Install package and dev dependencies |
-| `make test` | Run unit tests |
-| `make coverage` | Coverage report (target: ≥80%) |
-| `make lint` | flake8 |
-| `make format` | black |
-| `make typecheck` | mypy |
+| `make check` | Full read-only gate (default): format check, lint, typecheck, tests, coverage |
+| `make test-unit` | Run unit tests |
+| `make test-coverage` | Coverage report (gate: ≥80%) |
+| `make test-lint` | flake8 |
+| `make test-format` | black `--check` (`make format` rewrites files) |
+| `make test-typecheck` | mypy |
+
+Targets install into a local `.venv`. See [TEST_PLAN.md](TEST_PLAN.md) for the manual test plan.
 
 ## Architecture
 
