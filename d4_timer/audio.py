@@ -7,7 +7,6 @@ import array
 import logging
 import math
 import threading
-import pygame
 from typing import Any
 
 from .config import (
@@ -17,7 +16,12 @@ from .config import (
     AUDIO_VOLUME,
 )
 
-log = logging.getLogger(__name__)
+try:
+    import pygame
+except ImportError:  # audio is best-effort: keep the app running without it
+    pygame = None  # type: ignore[assignment]
+
+logger = logging.getLogger(__name__)
 
 _sound_cache: Any | None = None
 _cached_frequency: int = 0
@@ -33,13 +37,16 @@ def _init_pygame() -> bool:
     with _cache_lock:
         if _initialized:  # double-check under lock
             return True
+        if pygame is None:
+            logger.error("pygame is not installed; alerts will be silent")
+            return False
         try:
             pygame.mixer.pre_init(frequency=AUDIO_SAMPLE_RATE, size=-16, channels=1, buffer=512)
             pygame.mixer.init()
             _initialized = True
             return True
         except Exception:
-            log.exception("Failed to initialize pygame.mixer")
+            logger.exception("Failed to initialize pygame.mixer")
             return False
 
 
@@ -57,6 +64,7 @@ def generate_alert_sound(frequency_hz: int = AUDIO_FREQUENCY_HZ) -> Any | None:
         # Use actual post-init settings — pre_init values are hints, not guarantees
         mixer_init = pygame.mixer.get_init()
         if mixer_init is None:
+            logger.warning("pygame mixer is not initialized; alert sound unavailable")
             return None
         freq, _size, channels = mixer_init
         num_samples = int(freq * AUDIO_DURATION_MS / 1000)
@@ -78,7 +86,7 @@ def generate_alert_sound(frequency_hz: int = AUDIO_FREQUENCY_HZ) -> Any | None:
             _cached_frequency = frequency_hz
         return sound
     except Exception:
-        log.exception("Failed to generate alert sound")
+        logger.exception("Failed to generate alert sound")
         return None
 
 
@@ -90,7 +98,7 @@ def play_alert(frequency_hz: int = AUDIO_FREQUENCY_HZ) -> None:
     try:
         sound.play()
     except Exception:
-        log.exception("Failed to play alert sound")
+        logger.exception("Failed to play alert sound")
 
 
 def reset_cache() -> None:

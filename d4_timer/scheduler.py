@@ -11,7 +11,7 @@ from .api import EventData, Schedule
 from .config import ALL_EVENT_TYPES, EVENT_HELLTIDE, HELLTIDE_DURATION_SECONDS
 from .settings import Settings
 
-log = logging.getLogger(__name__)
+logger = logging.getLogger(__name__)
 
 
 def _ts(epoch: float) -> str:
@@ -99,7 +99,7 @@ class AlertScheduler:
 
             if alert_time <= now < event.timestamp and key not in self._fired:
                 self._fired.add(key)
-                log.info(
+                logger.info(
                     "Alert FIRED: %-12s | event@%s | alert_minutes=%d"
                     " | countdown_at_fire=%.2fmin | expected<=%.2fmin | delta=%.2fmin",
                     event_type,

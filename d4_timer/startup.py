@@ -6,7 +6,7 @@ from __future__ import annotations
 import logging
 import sys
 
-log = logging.getLogger(__name__)
+logger = logging.getLogger(__name__)
 
 _REG_RUN_PATH = r"Software\Microsoft\Windows\CurrentVersion\Run"
 _REG_VALUE_NAME = "D4Timer"
@@ -19,7 +19,7 @@ def _startup_cmd() -> str:
     exe = Path(sys.executable)
     pythonw = exe.parent / "pythonw.exe"
     if not pythonw.exists():
-        log.warning("pythonw.exe not found at %s; startup may open a console window", pythonw)
+        logger.warning("pythonw.exe not found at %s; startup may open a console window", pythonw)
         pythonw = exe
     return f'"{pythonw}" -m d4_timer'
 
@@ -35,17 +35,17 @@ def set_run_on_startup(enabled: bool) -> None:
         try:
             if enabled:
                 winreg.SetValueEx(key, _REG_VALUE_NAME, 0, winreg.REG_SZ, _startup_cmd())
-                log.info("Startup entry set: %s", _startup_cmd())
+                logger.info("Startup entry set: %s", _startup_cmd())
             else:
                 try:
                     winreg.DeleteValue(key, _REG_VALUE_NAME)
-                    log.info("Startup entry removed")
+                    logger.info("Startup entry removed")
                 except FileNotFoundError:
                     pass
         finally:
             winreg.CloseKey(key)
     except Exception:
-        log.warning("Failed to update startup registry entry", exc_info=True)
+        logger.warning("Failed to update startup registry entry", exc_info=True)
 
 
 def get_run_on_startup() -> bool:

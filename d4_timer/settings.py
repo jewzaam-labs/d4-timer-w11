@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -24,7 +25,7 @@ from .config import (
     SETTINGS_FILE_NAME,
 )
 
-log = logging.getLogger(__name__)
+logger = logging.getLogger(__name__)
 
 
 def _settings_path() -> Path:
@@ -57,6 +58,24 @@ class Settings:
         return self.enabled.get(event_type, True)
 
 
+def _as_int_or_none(value: object) -> int | None:
+    """Return value as int when it is a finite number (bool excluded), else None."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    return int(value)
+
+
+def _as_bool(value: object, default: bool = False) -> bool:
+    """Return value only when it is a real bool; JSON strings like "false" are ignored."""
+    return value if isinstance(value, bool) else default
+
+
+def _as_color(value: object, default: str) -> str:
+    return value if isinstance(value, str) and value.startswith("#") else default
+
+
 def load_settings(path: Path | None = None) -> Settings:
     """Load settings from disk. Returns defaults silently on any failure."""
     target = path or _settings_path()
@@ -69,79 +88,50 @@ def load_settings(path: Path | None = None) -> Settings:
         return Settings()
 
     alert_minutes = dict(DEFAULT_ALERT_MINUTES)
-    raw_alert = data.get("alert_minutes") or {}
+    raw_alert = data.get("alert_minutes")
+    if not isinstance(raw_alert, dict):
+        raw_alert = {}
     for et in ALL_EVENT_TYPES:
         val = raw_alert.get(et)
-        if isinstance(val, int) and MIN_ALERT_MINUTES <= val <= MAX_ALERT_MINUTES:
+        if (
+            isinstance(val, int)
+            and not isinstance(val, bool)
+            and MIN_ALERT_MINUTES <= val <= MAX_ALERT_MINUTES
+        ):
             alert_minutes[et] = val
 
     enabled = dict(DEFAULT_ENABLED)
-    raw_enabled = data.get("enabled") or {}
+    raw_enabled = data.get("enabled")
+    if not isinstance(raw_enabled, dict):
+        raw_enabled = {}
     for et in ALL_EVENT_TYPES:
         val = raw_enabled.get(et)
         if isinstance(val, bool):
             enabled[et] = val
 
-    mute_all = bool(data.get("mute_all", False))
-
-    raw_bg = data.get("window_bg", DEFAULT_WINDOW_BG)
-    window_bg = (
-        str(raw_bg) if isinstance(raw_bg, str) and raw_bg.startswith("#") else DEFAULT_WINDOW_BG
-    )
-
-    raw_x = data.get("window_x")
-    window_x = int(raw_x) if isinstance(raw_x, (int, float)) else None
-
-    raw_y = data.get("window_y")
-    window_y = int(raw_y) if isinstance(raw_y, (int, float)) else None
-
-    raw_alert_bg = data.get("alert_bg", DEFAULT_ALERT_BG)
-    alert_bg = (
-        str(raw_alert_bg)
-        if isinstance(raw_alert_bg, str) and raw_alert_bg.startswith("#")
-        else DEFAULT_ALERT_BG
-    )
-
-    raw_ax = data.get("alert_x")
-    alert_x = int(raw_ax) if isinstance(raw_ax, (int, float)) else None
-
-    raw_ay = data.get("alert_y")
-    alert_y = int(raw_ay) if isinstance(raw_ay, (int, float)) else None
-
-    raw_sx = data.get("settings_x")
-    settings_x = int(raw_sx) if isinstance(raw_sx, (int, float)) else None
-
-    raw_sy = data.get("settings_y")
-    settings_y = int(raw_sy) if isinstance(raw_sy, (int, float)) else None
-
-    alert_auto_dismiss = bool(data.get("alert_auto_dismiss", False))
-    suppress_when_not_gaming = bool(data.get("suppress_when_not_gaming", False))
-    run_on_startup = bool(data.get("run_on_startup", False))
-
-    raw_freq = data.get("alert_frequency_hz", DEFAULT_ALERT_FREQUENCY_HZ)
+    raw_freq = _as_int_or_none(data.get("alert_frequency_hz"))
     alert_frequency_hz = (
-        int(raw_freq)
-        if isinstance(raw_freq, (int, float))
-        and MIN_ALERT_FREQUENCY_HZ <= raw_freq <= MAX_ALERT_FREQUENCY_HZ
+        raw_freq
+        if raw_freq is not None and MIN_ALERT_FREQUENCY_HZ <= raw_freq <= MAX_ALERT_FREQUENCY_HZ
         else DEFAULT_ALERT_FREQUENCY_HZ
     )
 
     return Settings(
         alert_minutes=alert_minutes,
         enabled=enabled,
-        mute_all=mute_all,
-        window_bg=window_bg,
-        window_x=window_x,
-        window_y=window_y,
-        alert_bg=alert_bg,
-        alert_x=alert_x,
-        alert_y=alert_y,
-        settings_x=settings_x,
-        settings_y=settings_y,
-        alert_auto_dismiss=alert_auto_dismiss,
+        mute_all=_as_bool(data.get("mute_all")),
+        window_bg=_as_color(data.get("window_bg"), DEFAULT_WINDOW_BG),
+        window_x=_as_int_or_none(data.get("window_x")),
+        window_y=_as_int_or_none(data.get("window_y")),
+        alert_bg=_as_color(data.get("alert_bg"), DEFAULT_ALERT_BG),
+        alert_x=_as_int_or_none(data.get("alert_x")),
+        alert_y=_as_int_or_none(data.get("alert_y")),
+        settings_x=_as_int_or_none(data.get("settings_x")),
+        settings_y=_as_int_or_none(data.get("settings_y")),
+        alert_auto_dismiss=_as_bool(data.get("alert_auto_dismiss")),
         alert_frequency_hz=alert_frequency_hz,
-        suppress_when_not_gaming=suppress_when_not_gaming,
-        run_on_startup=run_on_startup,
+        suppress_when_not_gaming=_as_bool(data.get("suppress_when_not_gaming")),
+        run_on_startup=_as_bool(data.get("run_on_startup")),
     )
 
 
@@ -173,7 +163,7 @@ def save_settings(settings: Settings, path: Path | None = None) -> None:
         tmp.write_text(json.dumps(data, indent=2))
         tmp.replace(target)
     except Exception:
-        log.exception("Failed to save settings to %s", target)
+        logger.exception("Failed to save settings to %s", target)
         try:
             tmp.unlink(missing_ok=True)
         except Exception:

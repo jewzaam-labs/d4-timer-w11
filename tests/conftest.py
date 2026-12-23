@@ -14,3 +14,28 @@ def sample_schedule_data():
     """Raw dict from sample_schedule.json fixture."""
     with open(FIXTURES_DIR / "sample_schedule.json") as f:
         return json.load(f)
+
+
+def _blocked(what):
+    def _raise(*args, **kwargs):
+        raise AssertionError(f"test attempted a real {what}; patch it")
+
+    return _raise
+
+
+@pytest.fixture(autouse=True)
+def _no_real_side_effects(monkeypatch, tmp_path):
+    """Block real subprocess, network and registry use; point APPDATA at tmp_path."""
+    import subprocess
+
+    import requests
+
+    monkeypatch.setattr(subprocess, "run", _blocked("subprocess.run"))
+    monkeypatch.setattr(requests, "get", _blocked("requests.get"))
+    monkeypatch.setenv("APPDATA", str(tmp_path / "appdata"))
+    try:
+        import winreg
+    except ImportError:  # non-Windows CI
+        return
+    for name in ("OpenKey", "CreateKey", "CreateKeyEx", "SetValueEx", "DeleteValue"):
+        monkeypatch.setattr(winreg, name, _blocked(f"winreg.{name}"))

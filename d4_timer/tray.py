@@ -17,7 +17,7 @@ from .config import (
     TRAY_ICON_SIZE,
 )
 
-log = logging.getLogger(__name__)
+logger = logging.getLogger(__name__)
 
 
 def generate_icon_image(muted: bool = False) -> Image.Image:

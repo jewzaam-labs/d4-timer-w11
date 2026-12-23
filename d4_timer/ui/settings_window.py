@@ -116,7 +116,9 @@ class SettingsWindow:
             preview.grid(row=row, column=1, padx=4, sticky="w")
 
             def _pick() -> None:
-                result = colorchooser.askcolor(color=current[0], title=f"Choose {label}")
+                result = colorchooser.askcolor(
+                    color=current[0], title=f"Choose {label}", parent=win
+                )
                 if result[1]:
                     current[0] = result[1]
                     preview.configure(bg=result[1])  # type: ignore[call-arg]
@@ -189,6 +191,7 @@ class SettingsWindow:
             except ValueError:
                 freq_hz = self._settings.alert_frequency_hz
 
+            self._save_pos()  # before building: it updates the settings the new copy is read from
             new_settings = Settings(
                 alert_minutes=new_alert,
                 enabled=new_enabled,
@@ -206,7 +209,6 @@ class SettingsWindow:
                 suppress_when_not_gaming=suppress_var.get(),
                 run_on_startup=startup_var.get(),
             )
-            self._save_pos()
             self._on_save(new_settings)
             win.destroy()
 
