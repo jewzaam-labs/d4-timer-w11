@@ -132,6 +132,7 @@ class MainWindow:
             menu.tk_popup(event.x_root, event.y_root)
         finally:
             menu.grab_release()
+            menu.destroy()
 
     def _build(self) -> None:
         win = tk.Toplevel(self._root)

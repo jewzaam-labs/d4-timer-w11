@@ -20,7 +20,7 @@ from .config import (
     PAGE_URL,
 )
 
-log = logging.getLogger(__name__)
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -113,66 +113,49 @@ def fetch_schedule(url: str = API_URL) -> dict:
         response.raise_for_status()
         return response.json()
     except Exception as exc:
-        log.warning("API fetch failed (%s); falling back to %s", exc, PAGE_URL)
+        logger.warning("API fetch failed (%s); falling back to %s", exc, PAGE_URL)
     response = requests.get(PAGE_URL, timeout=API_TIMEOUT_SECONDS, headers=_BROWSER_HEADERS)
     response.raise_for_status()
     return _parse_schedule_page(response.text)
 
 
-def parse_schedule(data: dict) -> Schedule:
-    """Parse raw API response dict into a Schedule."""
-    schedule = Schedule()
-
-    raw_world_boss = data.get(EVENT_WORLD_BOSS) or []
-    for item in raw_world_boss:
+def _parse_events(raw: object, event_type: str) -> list[EventData]:
+    """Parse one event-type list, skipping any malformed entry instead of failing the update."""
+    events: list[EventData] = []
+    if not isinstance(raw, list):
+        return events
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
         ts = item.get("timestamp")
         if ts is None:
             continue
         try:
             ts_int = int(ts)
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, OverflowError):
             continue
-        zones = item.get("zone") or []
-        zone_name = zones[0].get("name") if zones and isinstance(zones[0], dict) else None
-        schedule.world_boss.append(
+        boss_name = None
+        zone_name = None
+        if event_type == EVENT_WORLD_BOSS:
+            boss_name = item.get("boss")
+            zones = item.get("zone")
+            if isinstance(zones, list) and zones and isinstance(zones[0], dict):
+                zone_name = zones[0].get("name")
+        events.append(
             EventData(
-                event_type=EVENT_WORLD_BOSS,
+                event_type=event_type,
                 timestamp=ts_int,
-                boss_name=item.get("boss"),
+                boss_name=boss_name,
                 zone_name=zone_name,
             )
         )
+    return events
 
-    raw_helltide = data.get(EVENT_HELLTIDE) or []
-    for item in raw_helltide:
-        ts = item.get("timestamp")
-        if ts is None:
-            continue
-        try:
-            ts_int = int(ts)
-        except (ValueError, TypeError):
-            continue
-        schedule.helltide.append(
-            EventData(
-                event_type=EVENT_HELLTIDE,
-                timestamp=ts_int,
-            )
-        )
 
-    raw_legion = data.get(EVENT_LEGION) or []
-    for item in raw_legion:
-        ts = item.get("timestamp")
-        if ts is None:
-            continue
-        try:
-            ts_int = int(ts)
-        except (ValueError, TypeError):
-            continue
-        schedule.legion.append(
-            EventData(
-                event_type=EVENT_LEGION,
-                timestamp=ts_int,
-            )
-        )
-
-    return schedule
+def parse_schedule(data: dict) -> Schedule:
+    """Parse raw API response dict into a Schedule."""
+    return Schedule(
+        world_boss=_parse_events(data.get(EVENT_WORLD_BOSS), EVENT_WORLD_BOSS),
+        helltide=_parse_events(data.get(EVENT_HELLTIDE), EVENT_HELLTIDE),
+        legion=_parse_events(data.get(EVENT_LEGION), EVENT_LEGION),
+    )

@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import logging
 import subprocess
 import threading
@@ -31,7 +32,7 @@ from .ui.alert_window import AlertWindow
 from .ui.main_window import MainWindow
 from .ui.settings_window import SettingsWindow
 
-log = logging.getLogger(__name__)
+logger = logging.getLogger(__name__)
 
 
 def _is_game_suppressed(suppress_setting: bool, game_running: bool | None) -> bool:
@@ -47,8 +48,11 @@ def _next_error_backoff(current: float, max_val: float) -> float:
     return min(current * 2, max_val)
 
 
-def _is_process_running(name: str) -> bool:
-    """Return True if a process with the given image name is currently running."""
+def _is_process_running(name: str) -> bool | None:
+    """Return whether a process with the given image name is running.
+
+    None means the check itself failed (unknown), so callers must not treat it as "not running".
+    """
     try:
         out = subprocess.run(
             ["tasklist", "/FI", f"IMAGENAME eq {name}", "/NH"],
@@ -59,7 +63,8 @@ def _is_process_running(name: str) -> bool:
         ).stdout
         return name.lower() in out.lower()
     except Exception:
-        return False
+        logger.warning("Process check for %s failed", name, exc_info=True)
+        return None
 
 
 class AppController:
@@ -99,13 +104,15 @@ class AppController:
         self._settings.mute_all = not self._settings.mute_all
         save_settings(self._settings)
         self._update_tray_icon()
-        log.debug("Mute toggled: %s", self._settings.mute_all)
+        logger.debug("Mute toggled: %s", self._settings.mute_all)
 
     def open_settings(self) -> None:
         def _on_save(new_settings: Settings) -> None:
             old_alert = self._settings.alert_minutes
             old_enabled = dict(self._settings.enabled)
-            self._settings = new_settings
+            # Copy into the shared instance: the windows hold a reference to it.
+            for f in dataclasses.fields(new_settings):
+                setattr(self._settings, f.name, getattr(new_settings, f.name))
             if new_settings.alert_minutes != old_alert:
                 self._scheduler.reset_fired()
             save_settings(self._settings)
@@ -227,15 +234,19 @@ class AppController:
             try:
                 self._tray_icon.stop()
             except Exception:
-                pass
+                logger.exception("Failed to stop tray icon")
 
     def _quit(self) -> None:
         self._stop_event.set()
+        try:
+            self._main_window.hide()  # persists the window position
+        except Exception:
+            logger.exception("Failed to save main window position")
         if self._tray_icon:
             try:
                 self._tray_icon.stop()
             except Exception:
-                pass
+                logger.exception("Failed to stop tray icon")
         self._root.destroy()
 
     # ------------------------------------------------------------------
@@ -243,6 +254,15 @@ class AppController:
     # ------------------------------------------------------------------
 
     def _tick(self) -> None:
+        # Always reschedule: one bad tick must not stop countdowns and alerts for good.
+        try:
+            self._tick_once()
+        except Exception:
+            logger.exception("Tick failed")
+        finally:
+            self._root.after(TICK_INTERVAL_MS, self._tick)
+
+    def _tick_once(self) -> None:
         with self._schedule_lock:
             schedule = self._schedule
         now = time.time()
@@ -266,10 +286,12 @@ class AppController:
         if self._settings.suppress_when_not_gaming:
             if now - self._last_process_check >= PROCESS_CHECK_INTERVAL_SECONDS:
                 prev = self._game_running
-                self._game_running = _is_process_running(DIABLO_PROCESS_NAME)
+                running = _is_process_running(DIABLO_PROCESS_NAME)
+                if running is not None:  # None = check failed: keep the previous state
+                    self._game_running = running
                 self._last_process_check = now
                 if self._game_running != prev:
-                    log.info(
+                    logger.info(
                         "Game process %s: %s",
                         DIABLO_PROCESS_NAME,
                         "is running" if self._game_running else "not running",
@@ -285,7 +307,7 @@ class AppController:
         if not self._settings.mute_all and not game_suppressed:
             alerts = self._scheduler.check_alerts(schedule, self._settings)
             for event in alerts:
-                log.debug(
+                logger.debug(
                     "Dispatching alert: %s | alert_minutes=%s | enabled=%s"
                     " | mute_all=%s | freq_hz=%d",
                     event.event_type,
@@ -297,9 +319,7 @@ class AppController:
                 if not self._quiet:
                     play_alert(self._settings.alert_frequency_hz)
                 AlertWindow(self._root, event, self._settings, self._save_alert_pos).show()
-                log.info("Alert fired for %s at %s", event.event_type, event.timestamp)
-
-        self._root.after(TICK_INTERVAL_MS, self._tick)
+                logger.info("Alert fired for %s at %s", event.event_type, event.timestamp)
 
     # ------------------------------------------------------------------
     # API poll loop — background daemon thread
@@ -313,7 +333,7 @@ class AppController:
                 parsed = parse_schedule(data)
                 with self._schedule_lock:
                     self._schedule = parsed
-                log.debug(
+                logger.debug(
                     "Schedule updated: %d WB, %d HT, %d LEG",
                     len(parsed.world_boss),
                     len(parsed.helltide),
@@ -322,7 +342,7 @@ class AppController:
                 error_backoff = API_BACKOFF_BASE_SECONDS
                 wait: float = API_POLL_INTERVAL_SECONDS
             except Exception:
-                log.exception("API fetch failed; retrying in %ss", error_backoff)
+                logger.exception("API fetch failed; retrying in %ss", error_backoff)
                 wait = error_backoff
                 error_backoff = _next_error_backoff(error_backoff, API_BACKOFF_MAX_SECONDS)
 
@@ -347,4 +367,4 @@ class AppController:
                     muted=self._settings.mute_all or self.is_game_suppressed()
                 )
             except Exception:
-                pass
+                logger.exception("Failed to update tray icon")
