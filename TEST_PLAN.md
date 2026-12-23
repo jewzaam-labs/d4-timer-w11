@@ -69,10 +69,10 @@
 ## Manual Verification Checklist
 
 - [ ] `make install-dev` — all dependencies install without error
-- [ ] `make test` — all unit tests pass
-- [ ] `make coverage` — ≥80% coverage reported
-- [ ] `make lint` — no flake8 violations
-- [ ] `make format` — no black changes needed (or apply and re-check)
+- [ ] `make test-unit` — all unit tests pass
+- [ ] `make test-coverage` — ≥80% coverage reported
+- [ ] `make test-lint` — no flake8 violations
+- [ ] `make test-format` — no black changes needed (run `make format` to apply, then re-check)
 - [ ] `python -m d4_timer --debug` — app starts, tray icon appears in system tray
 - [ ] Left-click tray icon → main window appears with three countdown rows
 - [ ] Set alert_minutes low enough to put an upcoming event in-window → audio fires + popup appears
